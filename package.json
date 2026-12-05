@@ -1,0 +1,12 @@
+{
+  "name": "@worldlinesllc/firebase2postgres",
+  "version": "1.0.0",
+  "description": "Migrate from Firebase Firestore & Auth to self-hosted PostgreSQL & Better Auth",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc"
+  },
+  "keywords": ["firebase", "firestore", "postgres", "wechie"],
+  "license": "【entity-MIT¦canonical_name=MIT】"
+}
