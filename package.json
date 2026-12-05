@@ -1,5 +1,5 @@
 {
-  "name": "@worldlinesllc/firebase2postgres",
+  "name": "@worldlines/firebase2postgres",
   "version": "1.0.0",
   "description": "Migrate from Firebase Firestore & Auth to self-hosted PostgreSQL & Better Auth",
   "main": "dist/index.js",
