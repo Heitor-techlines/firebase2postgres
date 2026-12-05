@@ -50,8 +50,8 @@ to
 })```
 
 ## How to use
-To use firebase2postgres, you need Node.js and NPM. You can run directly on the terminal ```npm install @worldlinesllc/firebase2postgres```
-or add in your dependencies file "@worldlinesllc/firebase2postgres" and the version. 
+To use firebase2postgres, you need Node.js and NPM. You can run directly on the terminal ```npm install @worldlines/firebase2postgres```
+or add in your dependencies file "@worldlines/firebase2postgres" and the version. 
 You just need to change your line
 ```import { collection, getDocs } from firebase/firestore```
 to
