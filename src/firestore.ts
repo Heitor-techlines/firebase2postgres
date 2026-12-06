@@ -1,4 +1,4 @@
-// @worldlinesllc/firebase2postgres - Firestore above Postgres
+// @worldlines/firebase2postgres - Firestore above Postgres
 
 type WhereClause = { field: string; op: string; value: any };
 type OrderClause = { field: string; dir: "asc" | "desc" };
