@@ -1,58 +1,135 @@
 # Firebase2Postgres
-[**Google**](https://google.com), one of the largest companies in the entire World, bought in 2014, [**Firebase, Inc.**](https://firebase.com). 
-Firebase is a company of *BaaS* (Backend as a Service), which means that it offers many cloud solutions that would need a whole team of Backend and manage servers at platforms like **Azure**
-, **AWS**, **OCI** or even **Google Cloud**. 
 
-## It Services
-The most popular Firebase Services are:
-- **Cloud Firestore**: a whole NoSQL Database with collections, documents and fields. Every document has a limit of 1 Megabyte (a million bytes)
-  and both on *Spark* and _Blaze_ 1 GiB of free storage(around 1,07 Gigabytes), 50k reads, 20k deletions and 20k writes per day on the database . It
-  also has Rules that let you control who can read, create and update documents
-- **Realtime Database**: NoSQL too, it uses WebSockets for almost instant atualizations. Also has Rules, and it works like an immense JSON tree.
-  It does have a free tier of 1 Gigabyte, 10 GB of download and up to 100 simultaneous connections.
-- **Authentication**: Firebase Auth allows users to create and log in accounts in many ways, such as Email/Password, [Apple](https://apple.com),
-  [Facebook](https://facebook.com), [GitHub](https://github.com), [Google](https://google.com) itself and many others. The free tier allows up to
-  50.000 accounts and 3.000 Daily Active Users (DAUs).
-- **Storage**: Firebase Storage is for saving users uploaded media, with an URL that can be customized. It is no longer available on _Spark_,
-  just on _Blaze_, but it has 5 GB of storage and 1 GB of Download/day for free
--  **Cloud Functions**: These are small pieces of code that run on Google's Servers. They can be your app's backend, a trigger waiting a webhook,
-   etc. It needs the _Blaze_ plan too, but it has for free 2 million calls, 400k GB-seconds and 200k GHz-seconds of CPU time, and 5 GB of egress.
+Migrate from **Firebase Firestore & Auth** to **self-hosted PostgreSQL & Better Auth** with minimal changes to your app.
 
-*Note: To check the exact prices, visit the [Firebase Website](https://firebase.google.com)
+Firebase2Postgres re-implements part of the modular Firebase v9+ API (`collection`, `query`, `where`, `getDocs`...) on top of PostgreSQL, and routes Firebase Auth calls to [Better Auth](https://www.better-auth.com). In most cases you only change the import.
 
+Built in TypeScript by [World Lines](https://github.com/Heitor-techlines). MIT licensed.
 
-## The migration
-As you could see, **Firebase** can become pretty expensive for big apps. So, **World Lines** made an open source library for anyone to migrate
-from _Firebase_ to self-hosted solutions at [Google Cloud](https://cloud.google.com), [AWS](https://aws.amazon.com), [Azure](https://azure.microsoft.com),
-[OCI](https://www.oracle.com/cloud) or even your own computer from the company. 
-Firebase2Postgres is built in **TypeScript**, an upgraded version of **JavaScript** that has typing and other features, and planned for
-**PostgreSQL** and **Better Auth**. It basically converts calls like 
-```db.collection("posts").where("user_id", "==", "123").orderBy("created_at", "desc").limit(10)```
-to
-```SELECT * FROM "posts"
-WHERE "user_id" = '123'
+> **Status: early version.** Only a subset of Firebase is implemented. Read [Supported features](#supported-features), [Known limitations](#known-limitations) and [Security](#security) before using it in production.
+
+## Why
+
+Firebase is great to start, but costs can grow quickly in big apps, and your data lives on Google's servers. With Firebase2Postgres you can move to PostgreSQL and Better Auth hosted wherever you prefer: Google Cloud, AWS, Azure, OCI, or your own machine. Check the [Firebase pricing page](https://firebase.google.com/pricing) to compare with your current usage.
+
+## Installation
+
+Requires Node.js and npm.
+
+```bash
+npm install @worldlines/firebase2postgres
+```
+
+## Quick start
+
+Change the import. Your existing calls stay the same.
+
+```diff
+- import { collection, query, where, orderBy, limit, getDocs } from "firebase/firestore";
++ import { collection, query, where, orderBy, limit, getDocs } from "@worldlines/firebase2postgres";
+```
+
+```ts
+const q = query(
+  collection(db, "posts"),
+  where("user_id", "==", "123"),
+  orderBy("created_at", "desc"),
+  limit(10)
+);
+
+const snap = await getDocs(q);
+const posts = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+```
+
+The query above runs this SQL:
+
+```sql
+SELECT * FROM "posts"
+WHERE "user_id" = $1
 ORDER BY "created_at" DESC
-LIMIT 10;```
-
-and like
-
+LIMIT 10;
 ```
-signInWithEmailAndPassword(auth, "me@example.com", "123456")
+
+Auth works the same way:
+
+```ts
+import { signInWithEmailAndPassword } from "@worldlines/firebase2postgres";
+
+await signInWithEmailAndPassword(auth, "me@example.com", "123456");
 ```
-to
 
-```fetch("/api/auth/sign-in/email", {
-  method: "POST",
-  body: JSON.stringify({
-    email: "me@example.com",
-    password: "123456"
-  })
-})```
+which sends `POST {BETTER_AUTH_URL}/sign-in/email` with `{ email, password }`.
 
-## How to use
-To use firebase2postgres, you need Node.js and NPM. You can run directly on the terminal ```npm install @worldlines/firebase2postgres```
-or add in your dependencies file "@worldlines/firebase2postgres" and the version. 
-You just need to change your line
-```import { collection, getDocs } from firebase/firestore```
-to
-```import { collection, getDocs } from "@worldlinesllc/firebase2postgres"```
+## Configuration
+
+The library reads two environment variables:
+
+| Variable | What it is |
+| -------- | ---------- |
+| `DATABASE_URL` | Base URL of an HTTP service that exposes `POST /query`. It receives `{ "sql": string, "params": any[] }` and must respond with a JSON array of rows. **It is not a `postgres://` connection string.** |
+| `BETTER_AUTH_URL` | Base URL of your Better Auth server **including its base path**, e.g. `https://example.com/api/auth`. |
+
+### Tables
+
+- Each Firestore collection maps to one table with the same name (first segment of the path).
+- Every table needs an `id` column (text). Each document field maps to a column with the same name.
+- `addDoc` fills `id` and, when you don't provide it, `created_at`, so the table must have a `created_at` column.
+- The library does **not** create or migrate tables. Create them yourself before using it.
+
+## Supported features
+
+### Firestore
+
+| Feature | Status |
+| ------- | ------ |
+| `collection`, `doc` | Yes (top-level collections only) |
+| `getDoc`, `getDocs` | Yes |
+| `addDoc`, `deleteDoc`, `updateDoc` | Yes |
+| `setDoc` | Yes (upsert on `id`; only the fields you pass are written, so it behaves like `merge: true`) |
+| `query`, `limit` | Yes |
+| `where` | `==`, `!=`, `<`, `<=`, `>`, `>=` |
+| `orderBy` | One field per query |
+| `onSnapshot` | Collections and queries, by polling every 2 seconds |
+| `in`, `not-in`, `array-contains` | No |
+| Subcollections | No |
+| Transactions and batched writes | No |
+| Pagination (`startAfter`, `startAt`) | No |
+| `serverTimestamp`, `increment`, `arrayUnion`, `Timestamp` | No |
+
+### Auth
+
+| Feature | Status |
+| ------- | ------ |
+| `getAuth` | Yes |
+| `createUserWithEmailAndPassword` | Yes |
+| `signInWithEmailAndPassword` | Yes |
+| `signOut` | Yes |
+| `onAuthStateChanged` | Yes (see limitations) |
+| `getIdToken` | Yes (returns the Better Auth session token, not a Firebase-style JWT) |
+| Social login, `updateProfile`, password reset, email verification | No |
+
+## Known limitations
+
+- The signed-in user is kept in memory only. After a page reload the user is `null` until the user signs in again.
+- Authentication errors are plain `Error` objects, not Firebase errors, so code that checks `error.code` (for example `auth/wrong-password`) will not match.
+- `onSnapshot` polls instead of using realtime updates, and calls your callback on every poll even if nothing changed. It does not support document references.
+- Unsupported `where` operators are not rejected.
+
+## Security
+
+Firebase2Postgres builds SQL on the client side and sends it, with its parameters, to the `/query` endpoint configured in `DATABASE_URL`.
+
+**Never expose an endpoint that executes arbitrary SQL to the public internet.** Anyone who can reach it can read, change or delete your whole database. Firestore Rules do not exist here, so you are responsible for access control.
+
+Recommended setups:
+
+- Use the library only on a trusted server (for example in server routes or functions), never directly in the browser; or
+- Put the `/query` endpoint behind authentication and authorization, and restrict it to the tables and operations your app needs.
+
+## Contributing
+
+Issues and pull requests are welcome.
+
+## License
+
+[MIT](./LICENSE)
